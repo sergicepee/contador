@@ -361,7 +361,9 @@ export default function Home() {
 
   return <main className="app-shell">
     <header className="topbar">
-      <a className="brand" href="/" aria-label="El contador del LAB, inicio">El Contador del LAB</a>
+      <a className="brand" href="/" aria-label="El contador del LAB, inicio">
+        <span>El Contador del</span><span className="brand-accent">LAB</span>
+      </a>
     </header>
 
     {error && <div className="error" role="alert">{error}</div>}

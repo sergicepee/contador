@@ -23,7 +23,8 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 
 .app-shell { position: relative; width: min(100%, 440px); min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; margin: 0 auto; padding: 0 18px calc(28px + env(safe-area-inset-bottom)); overflow: clip; background-color: var(--canvas); background-image: linear-gradient(rgba(11, 16, 14, .78), rgba(11, 16, 14, .84)), url('/lab-background.jpg'); background-position: center; background-size: cover; box-shadow: 0 0 65px #0008; }
 .topbar { position: sticky; z-index: 5; top: 0; min-height: 65px; display: flex; align-items: center; justify-content: center; margin: 0 -18px; padding: env(safe-area-inset-top) 18px 0; border-bottom: 1px solid #ffffff0c; background: #0b100ec9; backdrop-filter: blur(16px); }
-.brand { color: var(--ink); text-decoration: none; font: 800 15px 'Manrope', sans-serif; letter-spacing: -.35px; text-align: center; }
+.brand { display: inline-flex; align-items: baseline; gap: 5px; color: #f1f5ef; text-decoration: none; font: 800 16px 'Manrope', sans-serif; letter-spacing: -.45px; text-align: center; }
+.brand-accent { color: var(--green); font-size: 1.12em; letter-spacing: .04em; text-shadow: 0 1px 0 #698341, 0 3px 12px #a8df6545; }
 .eyebrow i { width: 7px; height: 7px; display: inline-block; flex: 0 0 auto; border-radius: 50%; background: #a8df65; box-shadow: 0 0 0 3px #a8df651f; }
 .member-avatar { display: grid; flex: 0 0 auto; place-items: center; border-radius: 50%; background: #26352c; color: #d8e8d5; font-weight: 700; }
 
