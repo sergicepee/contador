@@ -6,7 +6,9 @@ import { createClient, SupabaseClient } from '@supabase/supabase-js';
 type Person = { id: string; room: string; name: string; a: number; b: number; c: number; d: number; updated_at: string };
 type Room = { code: string; owner_id: string };
 type SavedSession = { room: string; personId: string; name: string };
+type CounterField = 'a' | 'b' | 'c' | 'd';
 type Ranking = 'total' | 'a' | 'b' | 'c' | 'd';
+const counterFields: CounterField[] = ['a', 'b', 'c', 'd'];
 const categories = [
   { field: 'a', label: 'Cubatas' },
   { field: 'b', label: 'Chupitos' },
@@ -58,6 +60,10 @@ export default function Home() {
   const [copied, setCopied] = useState(false);
   const [ranking, setRanking] = useState<Ranking>('total');
   const leavingRef = useRef(false);
+  const peopleRef = useRef<Person[]>([]);
+  const counterWriteQueuesRef = useRef(new Map<string, Promise<void>>());
+  const pendingCounterWritesRef = useRef(new Map<string, number>());
+  const counterWriteVersionsRef = useRef(new Map<string, number>());
   const ready = !!supabase;
   const cleanRoom = room.trim().toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 12);
   const sorted = useMemo(() => [...people].sort((x, y) => {
@@ -67,6 +73,11 @@ export default function Home() {
   const isOwner = !!roomInfo && roomInfo.owner_id === ownerId;
   const me = people.find(person => person.id === myId);
   const totalCount = people.reduce((total, person) => total + pointsFor(person), 0);
+
+  function setRoomPeople(nextPeople: Person[]) {
+    peopleRef.current = nextPeople;
+    setPeople(nextPeople);
+  }
 
   useEffect(() => {
     let active = true;
@@ -213,8 +224,19 @@ export default function Home() {
         return;
       }
       if (!active) return;
-      const nextPeople = data || [];
-      setPeople(nextPeople);
+      const serverPeople = data || [];
+      const nextPeople = serverPeople.map(serverPerson => {
+        const currentPerson = peopleRef.current.find(person => person.id === serverPerson.id);
+        if (!currentPerson) return serverPerson;
+        const mergedPerson = { ...serverPerson };
+        for (const field of counterFields) {
+          if (pendingCounterWritesRef.current.has(`${serverPerson.id}:${field}`)) {
+            mergedPerson[field] = currentPerson[field];
+          }
+        }
+        return mergedPerson;
+      });
+      setRoomPeople(nextPeople);
       if (myId && !leavingRef.current && !nextPeople.some(person => person.id === myId)) {
         localStorage.removeItem(sessionStorageKey);
         setJoined(false);
@@ -230,16 +252,60 @@ export default function Home() {
     return () => { active = false; db.removeChannel(channel); };
   }, [joined, cleanRoom, myId]);
 
-  async function change(field: 'a' | 'b' | 'c' | 'd', delta: number) {
-    if (!supabase || !myId) return;
-    const currentPerson = people.find(person => person.id === myId);
+  async function change(field: CounterField, delta: number) {
+    const db = supabase;
+    if (!db || !myId) return;
+    const currentPerson = peopleRef.current.find(person => person.id === myId);
     if (!currentPerson) return;
     const next = Math.max(0, currentPerson[field] + delta);
-    const { error: updateError } = await supabase.from('counter_people')
-      .update({ [field]: next, updated_at: new Date().toISOString() })
-      .eq('id', myId)
-      .eq('room', cleanRoom);
-    if (updateError) setError(updateError.message);
+    setError('');
+    setRoomPeople(peopleRef.current.map(person => person.id === myId ? { ...person, [field]: next } : person));
+
+    const writeKey = `${myId}:${field}`;
+    const writeVersion = (counterWriteVersionsRef.current.get(writeKey) || 0) + 1;
+    counterWriteVersionsRef.current.set(writeKey, writeVersion);
+    pendingCounterWritesRef.current.set(writeKey, (pendingCounterWritesRef.current.get(writeKey) || 0) + 1);
+
+    const previousWrite = counterWriteQueuesRef.current.get(writeKey) || Promise.resolve();
+    const currentWrite = previousWrite.catch(() => undefined).then(async () => {
+      try {
+        const { error: updateError } = await db.from('counter_people')
+          .update({ [field]: next, updated_at: new Date().toISOString() })
+          .eq('id', myId)
+          .eq('room', cleanRoom)
+          .select('*')
+          .single();
+        if (updateError) setError(updateError.message);
+      } catch (updateError) {
+        setError(updateError instanceof Error ? updateError.message : 'No se pudo actualizar el contador.');
+      }
+    });
+    counterWriteQueuesRef.current.set(writeKey, currentWrite);
+
+    void currentWrite.then(async () => {
+      const pendingWrites = (pendingCounterWritesRef.current.get(writeKey) || 1) - 1;
+      if (pendingWrites > 0) {
+        pendingCounterWritesRef.current.set(writeKey, pendingWrites);
+        return;
+      }
+
+      pendingCounterWritesRef.current.delete(writeKey);
+      counterWriteQueuesRef.current.delete(writeKey);
+      try {
+        const { data, error: refreshError } = await db.from('counter_people')
+          .select('*')
+          .eq('id', myId)
+          .eq('room', cleanRoom)
+          .maybeSingle();
+        if (refreshError) {
+          setError(refreshError.message);
+        } else if (data && counterWriteVersionsRef.current.get(writeKey) === writeVersion) {
+          setRoomPeople(peopleRef.current.map(person => person.id === myId ? { ...person, [field]: data[field], updated_at: data.updated_at } : person));
+        }
+      } catch (refreshError) {
+        setError(refreshError instanceof Error ? refreshError.message : 'No se pudo confirmar el contador.');
+      }
+    });
   }
 
   async function leave() {
@@ -254,7 +320,7 @@ export default function Home() {
       } else {
         localStorage.removeItem(sessionStorageKey);
         setJoined(false);
-        setPeople([]);
+        setRoomPeople([]);
         setMyId('');
         setRoomInfo(null);
       }
@@ -303,9 +369,6 @@ export default function Home() {
 
     {restoring ? <section className="restore-state"><span className="loader" /><p>Reanudando tu sala...</p></section> : !joined ? <div className="welcome-layout">
       <section className="entry-card">
-        <div className="entry-heading"><span className="eyebrow">EL CONTADOR DEL LAB</span><span className="entry-icon">↗</span></div>
-        <h2>Tu sala, tus cuentas</h2>
-        <p>Indica tu nombre para crear una sala o unirte a una existente.</p>
         <label htmlFor="display-name">Tu nombre</label>
         <input id="display-name" value={name} onChange={event => setName(event.target.value)} placeholder="Ej. Alex" maxLength={24} autoComplete="name" />
         <button className="primary" disabled={busy || !ready} onClick={createRoom}>{busy ? 'Creando sala…' : 'Crear una sala nueva'}<span>→</span></button>
