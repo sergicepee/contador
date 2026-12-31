@@ -21,7 +21,7 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible { outline: 3px solid #b9e8789c; outline-offset: 3px; }
 button:disabled { cursor: not-allowed; opacity: .55; }
 
-.app-shell { position: relative; width: min(100%, 440px); min-height: 100vh; min-height: 100dvh; margin: 0 auto; padding: 0 18px calc(100px + env(safe-area-inset-bottom)); overflow: clip; background: var(--canvas); box-shadow: 0 0 65px #0008; }
+.app-shell { position: relative; width: min(100%, 440px); min-height: 100vh; min-height: 100dvh; margin: 0 auto; padding: 0 18px calc(28px + env(safe-area-inset-bottom)); overflow: clip; background: var(--canvas); box-shadow: 0 0 65px #0008; }
 .topbar { position: sticky; z-index: 5; top: 0; min-height: 65px; display: flex; align-items: center; justify-content: space-between; margin: 0 -18px; padding: env(safe-area-inset-top) 18px 0; border-bottom: 1px solid #ffffff0c; background: #0b100eed; backdrop-filter: blur(16px); }
 .brand { display: inline-flex; align-items: center; gap: 9px; color: var(--ink); text-decoration: none; font: 800 13px 'Manrope', sans-serif; letter-spacing: -.45px; }
 .brand-mark { width: 35px; height: 35px; display: grid; place-items: center; border-radius: 11px; background: var(--green); color: #10170d; font: 800 9px 'Manrope', sans-serif; letter-spacing: .3px; }
@@ -60,11 +60,7 @@ input:focus, .ranking-select:focus { border-color: #83a952; outline: none; box-s
 .secondary:hover:not(:disabled), .button-secondary:hover { background: #293a2d; border-color: #526e43; }
 .hint { display: block; margin-top: 12px; color: var(--muted); font-size: 10px; line-height: 1.5; }
 
-.room-heading { padding: 27px 1px 17px; }
-.breadcrumb { margin-bottom: 7px; color: #a3afa5; font-size: 9px; font-weight: 700; letter-spacing: 1.2px; }
-.room-title h1 { margin: 0; font: 800 25px 'Manrope', sans-serif; letter-spacing: -.9px; }
-.room-title p { margin-top: 4px; color: var(--muted); font-size: 12px; }
-.room-actions { display: flex; align-items: center; gap: 8px; margin-top: 16px; padding: 10px 11px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.room-actions { display: flex; align-items: center; gap: 8px; margin: 16px 0; padding: 10px 11px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
 .invite-code { min-width: 0; display: flex; flex: 1; flex-direction: column; gap: 3px; }
 .invite-code span { color: #9aa79d; font-size: 8px; font-weight: 700; letter-spacing: .8px; }
 .invite-code strong { overflow: hidden; color: var(--green); font: 800 15px 'Manrope', sans-serif; letter-spacing: 2px; text-overflow: ellipsis; }
@@ -120,15 +116,9 @@ input:focus, .ranking-select:focus { border-color: #83a952; outline: none; box-s
 .app-footer { display: flex; justify-content: space-between; padding: 25px 2px 22px; color: #89968c; font-size: 9px; }
 .app-footer span:first-child { color: #b9e878; font-weight: 700; letter-spacing: 1.2px; }
 
-.bottom-nav { position: fixed; z-index: 10; bottom: 0; left: 50%; width: min(100%, 440px); display: grid; grid-template-columns: repeat(3, 1fr); padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); transform: translateX(-50%); border-top: 1px solid #ffffff12; background: #111914ed; box-shadow: 0 -8px 25px #0004; backdrop-filter: blur(16px); }
-.bottom-nav button { min-height: 51px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; border: 0; border-radius: 10px; background: transparent; color: #93a096; font-size: 9px; font-weight: 600; }
-.bottom-nav button.active { color: var(--green); }
-.bottom-nav svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.7; }
-
 @media (min-width: 600px) {
   .app-shell { margin: 18px auto; min-height: calc(100dvh - 36px); border: 1px solid #202c24; border-radius: 24px; }
   .topbar { border-radius: 24px 24px 0 0; }
-  .bottom-nav { bottom: 18px; border-radius: 0 0 24px 24px; }
 }
 
 @media (max-width: 360px) {

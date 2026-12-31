@@ -56,7 +56,6 @@ export default function Home() {
   const [ownerId, setOwnerId] = useState('');
   const [roomInfo, setRoomInfo] = useState<Room | null>(null);
   const [copied, setCopied] = useState(false);
-  const [activeTab, setActiveTab] = useState('contadores');
   const [ranking, setRanking] = useState<Ranking>('total');
   const leavingRef = useRef(false);
   const ready = !!supabase;
@@ -286,11 +285,6 @@ export default function Home() {
     }
   }
 
-  function navigateTo(id: string) {
-    setActiveTab(id);
-    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }
-
   const initials = (me?.name || name || 'T').slice(0, 1).toUpperCase();
 
   return <main className="app-shell">
@@ -324,17 +318,10 @@ export default function Home() {
         {!ready && <small className="hint">Configura Supabase para activar la sincronización compartida.</small>}
       </section>
     </div> : <>
-      <section className="room-heading">
-        <div className="room-title">
-          <div className="breadcrumb">SALA ACTIVA</div>
-          <h1>¡Hola, {me?.name || name}!</h1>
-          <p>¿Cómo va el plan?</p>
-        </div>
-        <div className="room-actions">
-          <div className="invite-code"><span>CÓDIGO DE SALA</span><strong>{cleanRoom}</strong></div>
-          <button className="button-secondary" aria-label="Copiar código de sala" onClick={copyCode}>{copied ? '✓' : 'Copiar'}</button>
-          <button className="button-text" aria-label="Salir de la sala" disabled={busy} onClick={leave}>Salir</button>
-        </div>
+      <section className="room-actions">
+        <div className="invite-code"><span>CÓDIGO DE SALA</span><strong>{cleanRoom}</strong></div>
+        <button className="button-secondary" aria-label="Copiar código de sala" onClick={copyCode}>{copied ? '✓' : 'Copiar'}</button>
+        <button className="button-text" aria-label="Salir de la sala" disabled={busy} onClick={leave}>Salir</button>
       </section>
 
       <section className="overview-grid">
@@ -390,16 +377,6 @@ export default function Home() {
       </section>
     </>}
 
-    {joined ? <nav className="bottom-nav" aria-label="Navegación principal">
-      <button className={activeTab === 'contadores' ? 'active' : ''} onClick={() => navigateTo('contadores')}>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5m0 14h16M8 15v-4m4 4V7m4 8v-6m4 8v-3" /></svg><span>Mi cuenta</span>
-      </button>
-      <button className={activeTab === 'grupo' ? 'active' : ''} onClick={() => navigateTo('grupo')}>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2m6-10a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm10 10v-2a4 4 0 0 0-3-3.87m-1-11.13a4 4 0 0 1 0 7.75" /></svg><span>Grupo</span>
-      </button>
-      <button className={activeTab === 'sala' ? 'active' : ''} onClick={() => navigateTo('sala')}>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5M5 9v12h14V9m-9 12v-7h4v7" /></svg><span>Sala</span>
-      </button>
-    </nav> : <footer className="app-footer"><span>EL CONTADOR DEL LAB</span><span>El plan se cuenta aquí.</span></footer>}
+    {!joined && <footer className="app-footer"><span>EL CONTADOR DEL LAB</span><span>El plan se cuenta aquí.</span></footer>}
   </main>;
 }
