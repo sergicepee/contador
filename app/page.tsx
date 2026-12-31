@@ -3,12 +3,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 
-type Person = { id: string; room: string; name: string; a: number; b: number; c: number; d: number; updated_at: string };
+type Person = { id: string; room: string; name: string; a: number; b: number; c: number; d?: number; vomits?: number; updated_at: string };
 type Room = { code: string; owner_id: string };
 type SavedSession = { room: string; personId: string; name: string };
-type CounterField = 'a' | 'b' | 'c' | 'd';
-type Ranking = 'total' | 'a' | 'b' | 'c' | 'd';
-const counterFields: CounterField[] = ['a', 'b', 'c', 'd'];
+type CounterField = 'a' | 'b' | 'c' | 'd' | 'vomits';
+const counterFields: CounterField[] = ['a', 'b', 'c', 'd', 'vomits'];
 const categories = [
   { field: 'a', label: 'Cubatas' },
   { field: 'b', label: 'Chupitos' },
@@ -42,7 +41,7 @@ function saveSession(session: SavedSession) {
 }
 
 function pointsFor(person: Person) {
-  return person.a * 5 + person.b * 3 + person.c + person.d * 2;
+  return (person.a ?? 0) * 5 + (person.b ?? 0) * 3 + (person.c ?? 0) + (person.d ?? 0) * 2 - (person.vomits ?? 0) * 10;
 }
 
 export default function Home() {
@@ -58,7 +57,6 @@ export default function Home() {
   const [ownerId, setOwnerId] = useState('');
   const [roomInfo, setRoomInfo] = useState<Room | null>(null);
   const [copied, setCopied] = useState(false);
-  const [ranking, setRanking] = useState<Ranking>('total');
   const leavingRef = useRef(false);
   const peopleRef = useRef<Person[]>([]);
   const counterWriteQueuesRef = useRef(new Map<string, Promise<void>>());
@@ -66,13 +64,9 @@ export default function Home() {
   const counterWriteVersionsRef = useRef(new Map<string, number>());
   const ready = !!supabase;
   const cleanRoom = room.trim().toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 12);
-  const sorted = useMemo(() => [...people].sort((x, y) => {
-    if (ranking === 'total') return pointsFor(y) - pointsFor(x);
-    return y[ranking] - x[ranking];
-  }), [people, ranking]);
+  const sorted = useMemo(() => [...people].sort((x, y) => pointsFor(y) - pointsFor(x)), [people]);
   const isOwner = !!roomInfo && roomInfo.owner_id === ownerId;
   const me = people.find(person => person.id === myId);
-  const totalCount = people.reduce((total, person) => total + pointsFor(person), 0);
 
   function setRoomPeople(nextPeople: Person[]) {
     peopleRef.current = nextPeople;
@@ -231,7 +225,7 @@ export default function Home() {
         const mergedPerson = { ...serverPerson };
         for (const field of counterFields) {
           if (pendingCounterWritesRef.current.has(`${serverPerson.id}:${field}`)) {
-            mergedPerson[field] = currentPerson[field];
+            mergedPerson[field] = currentPerson[field] ?? 0;
           }
         }
         return mergedPerson;
@@ -257,7 +251,7 @@ export default function Home() {
     if (!db || !myId) return;
     const currentPerson = peopleRef.current.find(person => person.id === myId);
     if (!currentPerson) return;
-    const next = Math.max(0, currentPerson[field] + delta);
+    const next = Math.max(0, (currentPerson[field] ?? 0) + delta);
     setError('');
     setRoomPeople(peopleRef.current.map(person => person.id === myId ? { ...person, [field]: next } : person));
 
@@ -351,18 +345,9 @@ export default function Home() {
     }
   }
 
-  const initials = (me?.name || name || 'T').slice(0, 1).toUpperCase();
-
   return <main className="app-shell">
     <header className="topbar">
-      <a className="brand" href="/" aria-label="El contador del LAB, inicio">
-        <span className="brand-mark">LAB</span>
-        <span>El contador <span className="brand-light">del LAB</span></span>
-      </a>
-      <div className="topbar-right">
-        <span className="sync-status"><i /> En directo</span>
-        <span className="top-avatar">{initials}</span>
-      </div>
+      <a className="brand" href="/" aria-label="El contador del LAB, inicio">El Contador del LAB</a>
     </header>
 
     {error && <div className="error" role="alert">{error}</div>}
@@ -387,8 +372,7 @@ export default function Home() {
         <button className="button-text" aria-label="Salir de la sala" disabled={busy} onClick={leave}>Salir</button>
       </section>
 
-      <section className="overview-grid">
-        <div className="card counters-card" id="contadores">
+      <section className="card counters-card" id="contadores">
           <div className="section-heading">
             <div><span className="eyebrow">TU ACTIVIDAD</span><h2>{me?.name || name}</h2></div>
             <span className="you-badge">TU CUENTA</span>
@@ -400,40 +384,29 @@ export default function Home() {
               <button aria-label={'Restar ' + category.label} onClick={() => change(category.field, -1)}>−</button>
               <button aria-label={'Sumar ' + category.label} onClick={() => change(category.field, 1)}>+</button>
             </div>
-          </article>)}</div>
-        </div>
-
-        <aside className="card room-summary" id="sala">
-          <div className="summary-top"><span className="summary-icon">✳</span>{isOwner && <span className="owner-badge">CREADOR</span>}</div>
-          <span className="eyebrow">RESUMEN DEL GRUPO</span>
-          <h2>{people.length} <small>{people.length === 1 ? 'persona' : 'personas'}</small></h2>
-          <p>participando en esta sala</p>
-          <div className="summary-total"><span>Puntos del grupo</span><strong>{totalCount.toLocaleString('es-ES')}</strong></div>
-        </aside>
+          </article>)}
+          <article className="counter-tile vomit-tile">
+            <div className="vomit-heading"><span className="counter-label">Vomitar</span><small>−10 puntos</small></div>
+            <strong>{me?.vomits ?? 0}</strong>
+            <div className="counter-controls vomit-controls">
+              <button aria-label="Deshacer un vómito" onClick={() => change('vomits', -1)}>−</button>
+              <button aria-label="Registrar vómito; resta 10 puntos" onClick={() => change('vomits', 1)}>Vomitar</button>
+            </div>
+          </article>
+          </div>
       </section>
 
       <section className="dashboard-grid">
         <section className="card leaderboard" id="grupo">
           <div className="section-heading leaderboard-heading">
-            <div><span className="eyebrow">EN DIRECTO</span><h2>Clasificación</h2></div>
-            <span className="member-count">{people.length} {people.length === 1 ? 'miembro' : 'miembros'}</span>
+            <div><span className="eyebrow">LOS QUE MÁS SUMAN</span><h2>Top 4</h2></div>
+            <span className="member-count">PUNTOS</span>
           </div>
-          <label className="ranking-label" htmlFor="ranking-mode">Mostrar clasificación</label>
-          <select id="ranking-mode" className="ranking-select" value={ranking} onChange={event => {
-            const value = event.target.value;
-            if (value === 'total' || value === 'a' || value === 'b' || value === 'c' || value === 'd') setRanking(value);
-          }}>
-            <option value="total">Clasificación global</option>
-            <option value="a">Clasificación de cubatas</option>
-            <option value="b">Clasificación de chupitos</option>
-            <option value="c">Clasificación de cervezas</option>
-            <option value="d">Clasificación de vinos</option>
-          </select>
-          {sorted.length === 0 ? <p className="empty">Todavía no hay participantes.</p> : <div className="member-list">{sorted.map((person, index) => <div className={'member-row ' + (person.id === myId ? 'self' : '')} key={person.id}>
+          {sorted.length === 0 ? <p className="empty">Todavía no hay participantes.</p> : <div className="member-list">{sorted.slice(0, 4).map((person, index) => <div className={'member-row ' + (person.id === myId ? 'self' : '')} key={person.id}>
             <span className={'rank ' + (index === 0 ? 'top-rank' : '')}>{String(index + 1).padStart(2, '0')}</span>
             <span className="member-avatar">{person.name.slice(0, 1).toUpperCase()}</span>
-            <div className="member-info"><strong>{person.name}{person.id === myId ? ' (tú)' : ''}</strong><small>{person.a} cub. · {person.b} chup. · {person.c} cer. · {person.d} vinos</small></div>
-            <strong className="member-total">{ranking === 'total' ? pointsFor(person) : person[ranking]}<small>{ranking === 'total' ? 'pts' : 'uds'}</small></strong>
+            <div className="member-info"><strong>{person.name}{person.id === myId ? ' (tú)' : ''}</strong><small>{person.a} cub. · {person.b} chup. · {person.c} cer. · {person.d ?? 0} vinos · {person.vomits ?? 0} vómitos</small></div>
+            <strong className="member-total">{pointsFor(person)}<small>pts</small></strong>
             {isOwner && person.id !== myId && <button className="kick" disabled={busyPersonId === person.id} onClick={() => kick(person)}>{busyPersonId === person.id ? 'Quitando…' : 'Expulsar'}</button>}
           </div>)}</div>}
         </section>
