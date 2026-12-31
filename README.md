@@ -12,7 +12,7 @@ Aplicación Next.js exclusivamente móvil, preparada para Vercel con salas compa
 5. Despliega. Para probar en local: `npm install`, copia `.env.example` a `.env.local`, rellena las variables y ejecuta `npm run dev`.
 
 ## Uso
-Una persona escribe su nombre y crea una sala. Después puede copiar el código para compartirlo. El resto entra con ese código y su nombre. La sala y la identidad se recuerdan en ese navegador, por lo que se reanuda al volver a abrir la aplicación; al salir usando el botón **Salir de la sala**, se borra la sesión recordada. Cada participante puede salir y el creador puede expulsar a otras personas desde la clasificación. En el desplegable de clasificación puedes consultar el total global o filtrar por cada bebida.
+Una persona escribe su nombre y crea una sala. Después puede copiar el código para compartirlo. El resto entra con ese código y su nombre. La sala y la identidad se recuerdan en ese navegador, por lo que se reanuda al volver a abrir la aplicación; al salir usando el botón **Salir de la sala**, se borra la sesión recordada. Cada participante puede salir y el creador puede expulsar a otras personas desde la clasificación. El desplegable permite ordenar por cantidad de cada bebida o por puntuación global: cubata 5 puntos, chupito 3, vino 2 y cerveza 1.
 
 ## Nota de seguridad
 Las políticas SQL son deliberadamente abiertas para que la demo funcione sin registro. Cualquier visitante que conozca la URL y el código puede consultar/modificar registros o expulsar participantes; la identificación del creador solo controla qué botones aparecen en la interfaz y no es una autorización segura en la base de datos. No guardes información sensible. Para producción, añade autenticación y políticas RLS por usuario/sala.

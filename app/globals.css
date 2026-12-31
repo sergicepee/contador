@@ -37,14 +37,9 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .loader { width: 25px; height: 25px; border: 2px solid #29372e; border-top-color: var(--green); border-radius: 50%; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-.welcome-layout { padding: 43px 0 28px; }
-.welcome-copy { padding: 0 4px; }
+.welcome-layout { padding: 20px 0 28px; }
 .eyebrow { color: #a1ada2; font-size: 9px; font-weight: 700; letter-spacing: 1.25px; }
-.welcome-copy > .eyebrow { display: flex; align-items: center; gap: 9px; }
-.welcome-copy h1 { margin: 18px 0 10px; font: 800 43px/1.08 'Manrope', sans-serif; letter-spacing: -2.5px; }
-.welcome-copy h1 em { color: var(--green); font-style: normal; }
-.welcome-copy > p { max-width: 340px; margin: 0; color: var(--muted); font-size: 13px; line-height: 1.65; }
-.entry-card { margin-top: 28px; padding: 22px 20px 20px; border: 1px solid var(--line); border-radius: 19px; background: var(--surface); box-shadow: 0 12px 32px #0003; }
+.entry-card { padding: 22px 20px 20px; border: 1px solid var(--line); border-radius: 19px; background: var(--surface); box-shadow: 0 12px 32px #0003; }
 .entry-heading, .section-heading { display: flex; align-items: center; justify-content: space-between; }
 .entry-icon { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 10px; background: var(--green-pale); color: var(--green); font-size: 17px; }
 .entry-card h2 { margin: 16px 0 6px; font: 800 22px 'Manrope', sans-serif; letter-spacing: -.7px; }
