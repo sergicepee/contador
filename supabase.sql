@@ -1,3 +1,14 @@
+create table if not exists public.counter_rooms (
+  code text primary key check (length(code) between 1 and 12),
+  owner_id uuid not null,
+  created_at timestamptz not null default now()
+);
+alter table public.counter_rooms enable row level security;
+drop policy if exists "demo rooms read" on public.counter_rooms;
+drop policy if exists "demo rooms insert" on public.counter_rooms;
+create policy "demo rooms read" on public.counter_rooms for select to anon, authenticated using (true);
+create policy "demo rooms insert" on public.counter_rooms for insert to anon, authenticated with check (true);
+
 create table if not exists public.counter_people (
   id uuid primary key default gen_random_uuid(),
   room text not null,
@@ -11,7 +22,20 @@ create table if not exists public.counter_people (
 alter table public.counter_people enable row level security;
 -- Demo rápida: permite a cualquiera que conozca el código de sala leer/actualizar.
 -- No usar para datos sensibles ni salas privadas de alta seguridad.
+drop policy if exists "demo read" on public.counter_people;
+drop policy if exists "demo insert" on public.counter_people;
+drop policy if exists "demo update" on public.counter_people;
+drop policy if exists "demo delete" on public.counter_people;
 create policy "demo read" on public.counter_people for select to anon, authenticated using (true);
 create policy "demo insert" on public.counter_people for insert to anon, authenticated with check (true);
 create policy "demo update" on public.counter_people for update to anon, authenticated using (true) with check (true);
-alter publication supabase_realtime add table public.counter_people;
+create policy "demo delete" on public.counter_people for delete to anon, authenticated using (true);
+do $$
+begin
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'counter_people'
+  ) then
+    alter publication supabase_realtime add table public.counter_people;
+  end if;
+end $$;
