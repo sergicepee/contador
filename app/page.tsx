@@ -7,7 +7,18 @@ type Person = { id: string; room: string; name: string; a: number; b: number; c:
 type Room = { code: string; owner_id: string };
 type SavedSession = { room: string; personId: string; name: string };
 type CounterField = 'a' | 'b' | 'c' | 'd' | 'vomits';
+type Moment = { id: string; room: string; person_id: string; person_name: string; event_type: CounterField; image_path: string; created_at: string };
+type PhotoPrompt = { field: CounterField; expiresAt: number };
 const counterFields: CounterField[] = ['a', 'b', 'c', 'd', 'vomits'];
+const momentBucket = 'counter-moments';
+const momentImageExtensions: Readonly<Record<string, string>> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/heic': 'heic',
+  'image/heif': 'heif',
+};
+const maxMomentImageSize = 20 * 1024 * 1024;
 const categories = [
   { field: 'a', label: 'Cubatas' },
   { field: 'b', label: 'Chupitos' },
@@ -53,6 +64,14 @@ function isRankingField(value: string): value is RankingField {
   return value === 'global' || categories.some(category => category.field === value);
 }
 
+function momentEventLabel(field: CounterField) {
+  return field === 'vomits' ? 'Vómito' : categories.find(category => category.field === field)?.label ?? 'Momento';
+}
+
+function formatMomentDate(value: string) {
+  return new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(value));
+}
+
 export default function Home() {
   const [room, setRoom] = useState('');
   const [name, setName] = useState('');
@@ -67,8 +86,15 @@ export default function Home() {
   const [roomInfo, setRoomInfo] = useState<Room | null>(null);
   const [copied, setCopied] = useState(false);
   const [rankingField, setRankingField] = useState<RankingField>('global');
+  const [moments, setMoments] = useState<Moment[]>([]);
+  const [photoPrompt, setPhotoPrompt] = useState<PhotoPrompt | null>(null);
+  const [photoSeconds, setPhotoSeconds] = useState(0);
+  const [uploadingMoment, setUploadingMoment] = useState(false);
+  const [momentError, setMomentError] = useState('');
   const leavingRef = useRef(false);
   const peopleRef = useRef<Person[]>([]);
+  const photoPromptRef = useRef<PhotoPrompt | null>(null);
+  const photoInputRef = useRef<HTMLInputElement>(null);
   const counterWriteQueuesRef = useRef(new Map<string, Promise<void>>());
   const pendingCounterWritesRef = useRef(new Map<string, number>());
   const counterWriteVersionsRef = useRef(new Map<string, number>());
@@ -85,6 +111,21 @@ export default function Home() {
   function setRoomPeople(nextPeople: Person[]) {
     peopleRef.current = nextPeople;
     setPeople(nextPeople);
+  }
+
+  function closePhotoPrompt() {
+    photoPromptRef.current = null;
+    setPhotoPrompt(null);
+    setPhotoSeconds(0);
+    setMomentError('');
+  }
+
+  function startPhotoPrompt(field: CounterField) {
+    const prompt = { field, expiresAt: Date.now() + 30_000 };
+    photoPromptRef.current = prompt;
+    setPhotoPrompt(prompt);
+    setPhotoSeconds(30);
+    setMomentError('');
   }
 
   useEffect(() => {
@@ -152,6 +193,26 @@ export default function Home() {
     return () => { active = false; };
   }, []);
 
+  useEffect(() => {
+    if (!photoPrompt || uploadingMoment) return;
+    const updateCountdown = () => {
+      if (photoPromptRef.current?.expiresAt !== photoPrompt.expiresAt) return;
+      const remaining = Math.max(0, Math.ceil((photoPrompt.expiresAt - Date.now()) / 1000));
+      setPhotoSeconds(current => current === remaining ? current : remaining);
+      if (remaining === 0) closePhotoPrompt();
+    };
+    updateCountdown();
+    const interval = window.setInterval(updateCountdown, 250);
+    return () => window.clearInterval(interval);
+  }, [photoPrompt, uploadingMoment]);
+
+  useEffect(() => {
+    if (!photoPrompt) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = previousOverflow; };
+  }, [photoPrompt]);
+
   async function join() {
     if (!supabase) { setError('Faltan las variables de Supabase. Consulta el README.'); return; }
     if (!cleanRoom || !name.trim()) { setError('Escribe un código de sala y tu nombre.'); return; }
@@ -173,6 +234,7 @@ export default function Home() {
       setOwnerId(localStorage.getItem(ownerStorageKey) || '');
       setRoom(cleanRoom);
       setName(displayName);
+      setMoments([]);
       setJoined(true);
     } catch (joinError) {
       setError(joinError instanceof Error ? joinError.message : 'No se pudo entrar en la sala.');
@@ -213,6 +275,7 @@ export default function Home() {
       setRoomInfo(createdRoom);
       setRoom(createdRoom.code);
       setMyId(data.id);
+      setMoments([]);
       setJoined(true);
     } catch (createError) {
       setError(createError instanceof Error ? createError.message : 'No se pudo crear la sala.');
@@ -253,19 +316,33 @@ export default function Home() {
         setError('Te han quitado de la sala.');
       }
     };
+    const loadMoments = async () => {
+      const { data, error: momentsError } = await db.from('counter_moments')
+        .select('*')
+        .eq('room', cleanRoom)
+        .order('created_at', { ascending: false });
+      if (momentsError) {
+        if (active) setError('No se pudo cargar el álbum: ' + momentsError.message);
+        return;
+      }
+      if (active) setMoments(data || []);
+    };
     void load();
+    void loadMoments();
     const channel = db.channel('room-' + cleanRoom)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'counter_people', filter: `room=eq.${cleanRoom}` }, load)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'counter_moments', filter: `room=eq.${cleanRoom}` }, loadMoments)
       .subscribe();
     return () => { active = false; db.removeChannel(channel); };
   }, [joined, cleanRoom, myId]);
 
   async function change(field: CounterField, delta: number) {
     const db = supabase;
-    if (!db || !myId) return;
+    if (!db || !myId || photoPromptRef.current) return;
     const currentPerson = peopleRef.current.find(person => person.id === myId);
     if (!currentPerson) return;
     const next = Math.max(0, (currentPerson[field] ?? 0) + delta);
+    if (delta > 0 && next > (currentPerson[field] ?? 0)) startPhotoPrompt(field);
     setError('');
     setRoomPeople(peopleRef.current.map(person => person.id === myId ? { ...person, [field]: next } : person));
 
@@ -316,6 +393,59 @@ export default function Home() {
     });
   }
 
+  async function saveMomentPhoto(file: File) {
+    const prompt = photoPromptRef.current;
+    if (!prompt || Date.now() >= prompt.expiresAt) {
+      closePhotoPrompt();
+      return;
+    }
+    const extension = momentImageExtensions[file.type];
+    if (!extension) {
+      setMomentError('Elige una foto JPG, PNG, WebP o HEIC.');
+      return;
+    }
+    if (file.size > maxMomentImageSize) {
+      setMomentError('La foto supera el límite de 20 MB.');
+      return;
+    }
+    const db = supabase;
+    if (!db || !myId) {
+      setMomentError('No se pudo conectar con la sala para guardar la foto.');
+      return;
+    }
+
+    setUploadingMoment(true);
+    setMomentError('');
+    const path = `${cleanRoom}/${myId}/${crypto.randomUUID()}.${extension}`;
+    try {
+      const { error: uploadError } = await db.storage.from(momentBucket).upload(path, file, {
+        contentType: file.type,
+        cacheControl: '3600',
+        upsert: false,
+      });
+      if (uploadError) throw uploadError;
+
+      const { data, error: insertError } = await db.from('counter_moments').insert({
+        room: cleanRoom,
+        person_id: myId,
+        person_name: me?.name || name,
+        event_type: prompt.field,
+        image_path: path,
+      }).select('*').single();
+      if (insertError) {
+        const { error: cleanupError } = await db.storage.from(momentBucket).remove([path]);
+        if (cleanupError) throw new Error(`No se pudo guardar la foto en el álbum: ${insertError.message}. Tampoco se pudo limpiar el archivo temporal: ${cleanupError.message}`);
+        throw new Error('No se pudo guardar la foto en el álbum: ' + insertError.message);
+      }
+      setMoments(current => [data, ...current.filter(moment => moment.id !== data.id)]);
+      closePhotoPrompt();
+    } catch (uploadError) {
+      setMomentError(uploadError instanceof Error ? uploadError.message : 'No se pudo subir la foto al álbum.');
+    } finally {
+      setUploadingMoment(false);
+    }
+  }
+
   async function leave() {
     if (!supabase || !myId) return;
     leavingRef.current = true;
@@ -329,8 +459,10 @@ export default function Home() {
         localStorage.removeItem(sessionStorageKey);
         setJoined(false);
         setRoomPeople([]);
+        setMoments([]);
         setMyId('');
         setRoomInfo(null);
+        closePhotoPrompt();
       }
     } catch (leaveError) {
       setError(leaveError instanceof Error ? leaveError.message : 'No se pudo salir de la sala.');
@@ -412,6 +544,26 @@ export default function Home() {
           </div>
       </section>
 
+      <section className="card album-card" id="album">
+        <div className="section-heading leaderboard-heading">
+          <div><span className="eyebrow">RECUERDOS DE LA SALA</span><h2>Álbum</h2></div>
+          <span className="member-count">{moments.length} {moments.length === 1 ? 'FOTO' : 'FOTOS'}</span>
+        </div>
+        {moments.length === 0 ? <p className="empty">Las fotos que hagáis al sumar aparecerán aquí para toda la sala.</p> : <div className="album-grid">
+          {moments.map(moment => <figure className="moment-card" key={moment.id}>
+            <img
+              src={supabase?.storage.from(momentBucket).getPublicUrl(moment.image_path).data.publicUrl ?? ''}
+              alt={`Foto de ${moment.person_name} al sumar ${momentEventLabel(moment.event_type).toLowerCase()}`}
+              loading="lazy"
+            />
+            <figcaption>
+              <strong>{moment.person_name}</strong>
+              <span>{momentEventLabel(moment.event_type)} · {formatMomentDate(moment.created_at)}</span>
+            </figcaption>
+          </figure>)}
+        </div>}
+      </section>
+
       <section className="dashboard-grid">
         <section className="card leaderboard" id="top-3">
           <div className="section-heading leaderboard-heading">
@@ -454,5 +606,40 @@ export default function Home() {
       </section>
     </>}
 
+    <input
+      ref={photoInputRef}
+      className="capture-input"
+      type="file"
+      accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
+      capture="environment"
+      aria-label="Hacer una foto del momento"
+      onChange={event => {
+        const file = event.currentTarget.files?.[0];
+        event.currentTarget.value = '';
+        if (file) void saveMomentPhoto(file);
+      }}
+    />
+
+    {photoPrompt && <div className="moment-overlay">
+      <section className="moment-dialog" role="dialog" aria-modal="true" aria-labelledby="moment-title">
+        <span className="moment-kicker">RECUERDO DE LA SALA</span>
+        <span className="moment-event">{momentEventLabel(photoPrompt.field)}</span>
+        <h2 id="moment-title">¡Foto del momento!</h2>
+        <p>Guárdala en el álbum para que toda la sala pueda verla.</p>
+        <div className="moment-countdown" aria-live="off">
+          <strong>{`00:${String(photoSeconds).padStart(2, '0')}`}</strong>
+          <span>{uploadingMoment ? 'GUARDANDO FOTO' : 'TIEMPO RESTANTE'}</span>
+        </div>
+        <button
+          className="moment-camera-button"
+          type="button"
+          disabled={uploadingMoment}
+          onClick={() => photoInputRef.current?.click()}
+        >
+          {uploadingMoment ? 'Guardando en el álbum…' : 'Sacar foto del momento'}
+        </button>
+        {momentError && <p className="moment-error" role="alert">{momentError}</p>}
+      </section>
+    </div>}
   </main>;
 }
