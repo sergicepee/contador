@@ -7,6 +7,7 @@ type Person = { id: string; room: string; name: string; a: number; b: number; c:
 type Room = { code: string; owner_id: string };
 type SavedSession = { room: string; personId: string; name: string };
 type CounterField = 'a' | 'b' | 'c' | 'd' | 'vomits';
+type CounterDraft = Record<CounterField, string>;
 type Moment = { id: string; room: string; person_id: string; person_name: string; event_type: CounterField; image_path: string; created_at: string };
 type PhotoPrompt = { field: CounterField; expiresAt: number };
 type PhotoCaptureIntent = { kind: 'counter'; prompt: PhotoPrompt } | { kind: 'reply'; moment: Moment };
@@ -21,12 +22,17 @@ const momentImageExtensions: Readonly<Record<string, string>> = {
   'image/heif': 'heif',
 };
 const maxMomentImageSize = 20 * 1024 * 1024;
+const maxCounterValue = 2_147_483_647;
 const categories = [
   { field: 'a', label: 'Cubatas' },
   { field: 'b', label: 'Chupitos' },
   { field: 'c', label: 'Cervezas' },
   { field: 'd', label: 'Vinos' },
 ] as const;
+const editableCounters: ReadonlyArray<{ field: CounterField; label: string }> = [
+  ...categories,
+  { field: 'vomits', label: 'Vómitos' },
+];
 type RankingField = 'global' | (typeof categories)[number]['field'];
 const ownerStorageKey = 'contador-compartido-owner-id';
 const sessionStorageKey = 'contador-compartido-session';
@@ -114,6 +120,10 @@ export default function Home() {
   const [uploadingMoment, setUploadingMoment] = useState(false);
   const [momentError, setMomentError] = useState('');
   const [momentNotice, setMomentNotice] = useState('');
+  const [editingPerson, setEditingPerson] = useState<Person | null>(null);
+  const [counterDraft, setCounterDraft] = useState<CounterDraft>({ a: '0', b: '0', c: '0', d: '0', vomits: '0' });
+  const [editingError, setEditingError] = useState('');
+  const [savingEdit, setSavingEdit] = useState(false);
   const leavingRef = useRef(false);
   const peopleRef = useRef<Person[]>([]);
   const photoPromptRef = useRef<PhotoPrompt | null>(null);
@@ -133,7 +143,7 @@ export default function Home() {
   );
   const isOwner = !!roomInfo && roomInfo.owner_id === ownerId;
   const me = people.find(person => person.id === myId);
-  const modalOpen = !!photoPrompt || incomingMoments.length > 0;
+  const modalOpen = !!photoPrompt || incomingMoments.length > 0 || !!editingPerson;
 
   function setRoomPeople(nextPeople: Person[]) {
     peopleRef.current = nextPeople;
@@ -440,7 +450,7 @@ export default function Home() {
 
   async function change(field: CounterField, delta: number) {
     const db = supabase;
-    if (!db || !myId || photoPromptRef.current) return;
+    if (!db || !myId || photoPromptRef.current || editingPerson) return;
     const currentPerson = peopleRef.current.find(person => person.id === myId);
     if (!currentPerson) return;
     const next = Math.max(0, (currentPerson[field] ?? 0) + delta);
@@ -493,6 +503,63 @@ export default function Home() {
         setError(refreshError instanceof Error ? refreshError.message : 'No se pudo confirmar el contador.');
       }
     });
+  }
+
+  function openCounterEditor(person: Person) {
+    if (!isOwner) return;
+    setEditingPerson(person);
+    setCounterDraft({
+      a: String(person.a ?? 0),
+      b: String(person.b ?? 0),
+      c: String(person.c ?? 0),
+      d: String(person.d ?? 0),
+      vomits: String(person.vomits ?? 0),
+    });
+    setEditingError('');
+  }
+
+  async function saveCounterEdit() {
+    const db = supabase;
+    const person = editingPerson;
+    if (!db || !person || !isOwner) return;
+
+    const counts: Record<CounterField, number> = {
+      a: Number(counterDraft.a),
+      b: Number(counterDraft.b),
+      c: Number(counterDraft.c),
+      d: Number(counterDraft.d),
+      vomits: Number(counterDraft.vomits),
+    };
+    for (const field of counterFields) {
+      if (
+        !counterDraft[field].trim() ||
+        !Number.isSafeInteger(counts[field]) ||
+        counts[field] < 0 ||
+        counts[field] > maxCounterValue
+      ) {
+        setEditingError('Introduce cantidades enteras entre 0 y 2.147.483.647.');
+        return;
+      }
+    }
+
+    setSavingEdit(true);
+    setEditingError('');
+    try {
+      await Promise.all(counterWriteQueuesRef.current.values());
+      const { data, error: updateError } = await db.from('counter_people')
+        .update({ ...counts, updated_at: new Date().toISOString() })
+        .eq('id', person.id)
+        .eq('room', cleanRoom)
+        .select('*')
+        .single();
+      if (updateError) throw updateError;
+      setRoomPeople(peopleRef.current.map(current => current.id === data.id ? data : current));
+      setEditingPerson(null);
+    } catch (updateError) {
+      setEditingError(updateError instanceof Error ? updateError.message : 'No se pudieron guardar las cantidades.');
+    } finally {
+      setSavingEdit(false);
+    }
   }
 
   async function saveMomentPhoto(file: File, intent: PhotoCaptureIntent) {
@@ -710,7 +777,10 @@ export default function Home() {
             <span className="member-avatar">{person.name.slice(0, 1).toUpperCase()}</span>
             <div className="member-info"><strong>{person.name}{person.id === myId ? ' (tú)' : ''}</strong><small>{person.a} cub. · {person.b} chup. · {person.c} cer. · {person.d ?? 0} vinos · {person.vomits ?? 0} vómitos</small></div>
             <strong className="member-total">{rankingValue(person, rankingField)}<small>{rankingField === 'global' ? 'pts' : 'uds.'}</small></strong>
-            {isOwner && person.id !== myId && <button className="kick" disabled={busyPersonId === person.id} onClick={() => kick(person)}>{busyPersonId === person.id ? 'Quitando…' : 'Expulsar'}</button>}
+            {isOwner && <div className="member-actions">
+              <button className="edit-person" type="button" aria-label={`Editar cantidades de ${person.name}`} onClick={() => openCounterEditor(person)}>Editar</button>
+              {person.id !== myId && <button className="kick" type="button" disabled={busyPersonId === person.id} onClick={() => kick(person)}>{busyPersonId === person.id ? 'Quitando…' : 'Expulsar'}</button>}
+            </div>}
           </div>)}</div>}
         </section>
       </section>
@@ -790,6 +860,38 @@ export default function Home() {
         </button>
         {momentNotice && <p className="moment-notice" role="status">{momentNotice}</p>}
         {momentError && <p className="moment-error" role="alert">{momentError}</p>}
+      </section>
+    </div>}
+
+    {editingPerson && <div className="moment-overlay">
+      <section className="moment-dialog admin-edit-dialog" role="dialog" aria-modal="true" aria-labelledby="admin-edit-title">
+        <span className="moment-kicker">EDICIÓN DE ADMINISTRADOR</span>
+        <h2 id="admin-edit-title">Editar cantidades</h2>
+        <p>{editingPerson.name}</p>
+        <form onSubmit={event => { event.preventDefault(); void saveCounterEdit(); }}>
+          <div className="admin-edit-fields">
+            {editableCounters.map(counter => <div key={counter.field}>
+              <label htmlFor={`admin-count-${counter.field}`}>{counter.label}</label>
+              <input
+                id={`admin-count-${counter.field}`}
+                type="number"
+                inputMode="numeric"
+                min="0"
+                max={maxCounterValue}
+                step="1"
+                required
+                value={counterDraft[counter.field]}
+                disabled={savingEdit}
+                onChange={event => setCounterDraft(current => ({ ...current, [counter.field]: event.target.value }))}
+              />
+            </div>)}
+          </div>
+          {editingError && <p className="moment-error" role="alert">{editingError}</p>}
+          <div className="admin-edit-actions">
+            <button className="moment-cancel-button" type="button" disabled={savingEdit} onClick={() => setEditingPerson(null)}>Cancelar</button>
+            <button className="moment-camera-button" type="submit" disabled={savingEdit}>{savingEdit ? 'Guardando…' : 'Guardar cambios'}</button>
+          </div>
+        </form>
       </section>
     </div>}
   </main>;
