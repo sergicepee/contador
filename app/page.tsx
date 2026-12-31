@@ -3,13 +3,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 
-type Person = { id: string; room: string; name: string; a: number; b: number; c: number; updated_at: string };
+type Person = { id: string; room: string; name: string; a: number; b: number; c: number; d: number; updated_at: string };
 type Room = { code: string; owner_id: string };
 type SavedSession = { room: string; personId: string; name: string };
+type Ranking = 'total' | 'a' | 'b' | 'c' | 'd';
 const categories = [
   { field: 'a', label: 'Cubatas' },
   { field: 'b', label: 'Chupitos' },
   { field: 'c', label: 'Cervezas' },
+  { field: 'd', label: 'Vinos' },
 ] as const;
 const ownerStorageKey = 'contador-compartido-owner-id';
 const sessionStorageKey = 'contador-compartido-session';
@@ -37,6 +39,10 @@ function saveSession(session: SavedSession) {
   localStorage.setItem(sessionStorageKey, JSON.stringify(session));
 }
 
+function pointsFor(person: Person) {
+  return person.a * 5 + person.b * 3 + person.c + person.d * 2;
+}
+
 export default function Home() {
   const [room, setRoom] = useState('');
   const [name, setName] = useState('');
@@ -51,13 +57,17 @@ export default function Home() {
   const [roomInfo, setRoomInfo] = useState<Room | null>(null);
   const [copied, setCopied] = useState(false);
   const [activeTab, setActiveTab] = useState('contadores');
+  const [ranking, setRanking] = useState<Ranking>('total');
   const leavingRef = useRef(false);
   const ready = !!supabase;
   const cleanRoom = room.trim().toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 12);
-  const sorted = useMemo(() => [...people].sort((x, y) => (y.a + y.b + y.c) - (x.a + x.b + x.c)), [people]);
+  const sorted = useMemo(() => [...people].sort((x, y) => {
+    if (ranking === 'total') return pointsFor(y) - pointsFor(x);
+    return y[ranking] - x[ranking];
+  }), [people, ranking]);
   const isOwner = !!roomInfo && roomInfo.owner_id === ownerId;
   const me = people.find(person => person.id === myId);
-  const totalCount = people.reduce((total, person) => total + person.a + person.b + person.c, 0);
+  const totalCount = people.reduce((total, person) => total + pointsFor(person), 0);
 
   useEffect(() => {
     let active = true;
@@ -221,7 +231,7 @@ export default function Home() {
     return () => { active = false; db.removeChannel(channel); };
   }, [joined, cleanRoom, myId]);
 
-  async function change(field: 'a' | 'b' | 'c', delta: number) {
+  async function change(field: 'a' | 'b' | 'c' | 'd', delta: number) {
     if (!supabase || !myId) return;
     const currentPerson = people.find(person => person.id === myId);
     if (!currentPerson) return;
@@ -285,9 +295,9 @@ export default function Home() {
 
   return <main className="app-shell">
     <header className="topbar">
-      <a className="brand" href="/" aria-label="Cuenta compartida, inicio">
-        <span className="brand-mark">cc</span>
-        <span>Cuenta<span className="brand-light">Compartida</span></span>
+      <a className="brand" href="/" aria-label="El contador del LAB, inicio">
+        <span className="brand-mark">LAB</span>
+        <span>El contador <span className="brand-light">del LAB</span></span>
       </a>
       <div className="topbar-right">
         <span className="sync-status"><i /> En directo</span>
@@ -298,14 +308,9 @@ export default function Home() {
     {error && <div className="error" role="alert">{error}</div>}
 
     {restoring ? <section className="restore-state"><span className="loader" /><p>Reanudando tu sala...</p></section> : !joined ? <div className="welcome-layout">
-      <section className="welcome-copy">
-        <span className="eyebrow"><i /> TU GRUPO, EN UN SOLO SITIO</span>
-        <h1>La cuenta<br />del <em>plan.</em></h1>
-        <p>Crea una sala para tu grupo o únete con un código. Todo se actualiza al momento.</p>
-      </section>
       <section className="entry-card">
-        <div className="entry-heading"><span className="eyebrow">EMPIEZA AHORA</span><span className="entry-icon">↗</span></div>
-        <h2>Entra en tu sala</h2>
+        <div className="entry-heading"><span className="eyebrow">EL CONTADOR DEL LAB</span><span className="entry-icon">↗</span></div>
+        <h2>Tu sala, tus cuentas</h2>
         <p>Indica tu nombre para crear una sala o unirte a una existente.</p>
         <label htmlFor="display-name">Tu nombre</label>
         <input id="display-name" value={name} onChange={event => setName(event.target.value)} placeholder="Ej. Alex" maxLength={24} autoComplete="name" />
@@ -353,7 +358,7 @@ export default function Home() {
           <span className="eyebrow">RESUMEN DEL GRUPO</span>
           <h2>{people.length} <small>{people.length === 1 ? 'persona' : 'personas'}</small></h2>
           <p>participando en esta sala</p>
-          <div className="summary-total"><span>Total del grupo</span><strong>{totalCount.toLocaleString('es-ES')}</strong></div>
+          <div className="summary-total"><span>Puntos del grupo</span><strong>{totalCount.toLocaleString('es-ES')}</strong></div>
         </aside>
       </section>
 
@@ -363,28 +368,24 @@ export default function Home() {
             <div><span className="eyebrow">EN DIRECTO</span><h2>Clasificación</h2></div>
             <span className="member-count">{people.length} {people.length === 1 ? 'miembro' : 'miembros'}</span>
           </div>
+          <label className="ranking-label" htmlFor="ranking-mode">Mostrar clasificación</label>
+          <select id="ranking-mode" className="ranking-select" value={ranking} onChange={event => {
+            const value = event.target.value;
+            if (value === 'total' || value === 'a' || value === 'b' || value === 'c' || value === 'd') setRanking(value);
+          }}>
+            <option value="total">Clasificación global</option>
+            <option value="a">Clasificación de cubatas</option>
+            <option value="b">Clasificación de chupitos</option>
+            <option value="c">Clasificación de cervezas</option>
+            <option value="d">Clasificación de vinos</option>
+          </select>
           {sorted.length === 0 ? <p className="empty">Todavía no hay participantes.</p> : <div className="member-list">{sorted.map((person, index) => <div className={'member-row ' + (person.id === myId ? 'self' : '')} key={person.id}>
             <span className={'rank ' + (index === 0 ? 'top-rank' : '')}>{String(index + 1).padStart(2, '0')}</span>
             <span className="member-avatar">{person.name.slice(0, 1).toUpperCase()}</span>
-            <div className="member-info"><strong>{person.name}{person.id === myId ? ' (tú)' : ''}</strong><small>{person.a} cubatas · {person.b} chupitos · {person.c} cervezas</small></div>
-            <strong className="member-total">{person.a + person.b + person.c}<small> pts</small></strong>
+            <div className="member-info"><strong>{person.name}{person.id === myId ? ' (tú)' : ''}</strong><small>{person.a} cub. · {person.b} chup. · {person.c} cer. · {person.d} vinos</small></div>
+            <strong className="member-total">{ranking === 'total' ? pointsFor(person) : person[ranking]}<small>{ranking === 'total' ? 'pts' : 'uds'}</small></strong>
             {isOwner && person.id !== myId && <button className="kick" disabled={busyPersonId === person.id} onClick={() => kick(person)}>{busyPersonId === person.id ? 'Quitando…' : 'Expulsar'}</button>}
           </div>)}</div>}
-        </section>
-
-        <section className="card category-card">
-          <div className="section-heading"><div><span className="eyebrow">LÍDERES</span><h2>Por categoría</h2></div></div>
-          <div className="category-list">{categories.map(category => {
-            const leader = [...people].sort((x, y) => y[category.field] - x[category.field])[0];
-            const maximum = Math.max(...people.map(person => person[category.field]), 0);
-            const value = leader?.[category.field] ?? 0;
-            return <div className="category-item" key={category.field}>
-              <div className="category-meta"><span>{category.label}</span><strong>{leader?.name || '—'}</strong></div>
-              <div className="category-progress"><i style={{ width: maximum ? `${(value / maximum) * 100}%` : '0%' }} /></div>
-              <small>{value} {value === 1 ? 'punto' : 'puntos'}</small>
-            </div>;
-          })}</div>
-          <div className="room-note"><span>↗</span> Invita a tu grupo compartiendo el código de sala.</div>
         </section>
       </section>
     </>}
@@ -399,6 +400,6 @@ export default function Home() {
       <button className={activeTab === 'sala' ? 'active' : ''} onClick={() => navigateTo('sala')}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5M5 9v12h14V9m-9 12v-7h4v7" /></svg><span>Sala</span>
       </button>
-    </nav> : <footer className="app-footer"><span>CUENTA COMPARTIDA</span><span>Un grupo, una cuenta.</span></footer>}
+    </nav> : <footer className="app-footer"><span>EL CONTADOR DEL LAB</span><span>El plan se cuenta aquí.</span></footer>}
   </main>;
 }

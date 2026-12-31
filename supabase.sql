@@ -16,9 +16,11 @@ create table if not exists public.counter_people (
   a integer not null default 0 check (a >= 0),
   b integer not null default 0 check (b >= 0),
   c integer not null default 0 check (c >= 0),
+  d integer not null default 0 check (d >= 0),
   updated_at timestamptz not null default now(),
   unique(room, name)
 );
+alter table public.counter_people add column if not exists d integer not null default 0 check (d >= 0);
 alter table public.counter_people enable row level security;
 -- Demo rápida: permite a cualquiera que conozca el código de sala leer/actualizar.
 -- No usar para datos sensibles ni salas privadas de alta seguridad.
