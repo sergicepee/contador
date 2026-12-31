@@ -113,7 +113,7 @@ input:focus { border-color: #83a952; outline: none; box-shadow: 0 0 0 3px #b9e87
 .moment-card figcaption strong { overflow: hidden; color: var(--ink); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .moment-card figcaption span { overflow: hidden; color: var(--muted); font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
 .capture-input { display: none; }
-.moment-overlay { position: fixed; z-index: 30; inset: 0; display: grid; place-items: center; padding: 22px; overflow-y: auto; overscroll-behavior: contain; background: #050806eF; backdrop-filter: blur(15px); touch-action: none; }
+.moment-overlay { position: fixed; z-index: 30; inset: 0; display: grid; place-items: center; padding: 22px; overflow-y: auto; overscroll-behavior: contain; background: #050806eF; backdrop-filter: blur(15px); }
 .moment-dialog { width: min(100%, 360px); padding: 28px 22px 22px; border: 1px solid #3a4b3d; border-radius: 22px; background: linear-gradient(160deg, #1b2820, #111813 70%); box-shadow: 0 24px 80px #0009; text-align: center; }
 .moment-kicker { display: block; color: var(--green); font-size: 9px; font-weight: 800; letter-spacing: 1.5px; }
 .moment-event { display: inline-flex; margin-top: 14px; padding: 6px 10px; border: 1px solid #40513b; border-radius: 20px; background: #202c1d; color: #d4e7bd; font-size: 10px; font-weight: 700; }
@@ -124,6 +124,18 @@ input:focus { border-color: #83a952; outline: none; box-shadow: 0 0 0 3px #b9e87
 .moment-countdown span { color: #839087; font-size: 8px; font-weight: 800; letter-spacing: 1.2px; }
 .moment-camera-button { width: 100%; min-height: 49px; padding: 0 16px; border: 0; border-radius: 11px; background: var(--green); color: #11170d; font-size: 13px; font-weight: 800; }
 .moment-camera-button:hover:not(:disabled) { background: var(--green-dark); }
+.incoming-dialog { max-height: calc(100dvh - 44px); overflow-y: auto; padding-top: 22px; }
+.incoming-dialog h2 { margin: 11px 0 0; font-size: 19px; }
+.incoming-photo-frame { position: relative; display: grid; place-items: center; width: 100%; margin: 16px 0 10px; overflow: hidden; border: 1px solid #344239; border-radius: 13px; background: #080d0a; touch-action: pan-y; user-select: none; }
+.incoming-photo { display: block; width: 100%; max-height: min(42dvh, 380px); object-fit: contain; }
+.incoming-position { position: absolute; right: 9px; bottom: 9px; padding: 5px 8px; border: 1px solid #ffffff24; border-radius: 14px; background: #070b09c9; color: #f1f5ef; font-size: 9px; font-weight: 700; }
+.incoming-nav { position: absolute; top: 50%; display: grid; width: 32px; height: 38px; place-items: center; transform: translateY(-50%); border: 1px solid #ffffff35; border-radius: 9px; background: #070b09b8; color: #fff; font-size: 25px; line-height: 1; }
+.incoming-nav.previous { left: 8px; }
+.incoming-nav.next { right: 8px; }
+.incoming-caption { margin: 0 0 15px !important; color: #aab6ac !important; font-size: 10px !important; }
+.moment-cancel-button { width: 100%; min-height: 44px; margin-top: 9px; border: 1px solid #3a493e; border-radius: 11px; background: #17211a; color: #d6e0d6; font-size: 12px; font-weight: 700; }
+.moment-cancel-button:hover:not(:disabled) { border-color: #657565; background: #202a23; }
+.moment-notice { margin: 12px 0 0 !important; color: var(--green) !important; font-size: 11px !important; }
 .moment-error { margin: 12px 0 0 !important; color: #ffbdb1 !important; font-size: 11px !important; }
 @media (min-width: 600px) {
   .app-shell { margin: 18px auto; min-height: calc(100dvh - 36px); border: 1px solid #202c24; border-radius: 24px; }

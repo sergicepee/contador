@@ -9,6 +9,8 @@ type SavedSession = { room: string; personId: string; name: string };
 type CounterField = 'a' | 'b' | 'c' | 'd' | 'vomits';
 type Moment = { id: string; room: string; person_id: string; person_name: string; event_type: CounterField; image_path: string; created_at: string };
 type PhotoPrompt = { field: CounterField; expiresAt: number };
+type PhotoCaptureIntent = { kind: 'counter'; prompt: PhotoPrompt } | { kind: 'reply'; moment: Moment };
+type MomentCursor = { created_at: string; id: string };
 const counterFields: CounterField[] = ['a', 'b', 'c', 'd', 'vomits'];
 const momentBucket = 'counter-moments';
 const momentImageExtensions: Readonly<Record<string, string>> = {
@@ -72,6 +74,24 @@ function formatMomentDate(value: string) {
   return new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(value));
 }
 
+function momentCursorKey(room: string, personId: string) {
+  return `contador-compartido-moment-cursor:${room}:${personId}`;
+}
+
+function momentIsAfterCursor(moment: Moment, cursor: MomentCursor | null) {
+  if (!cursor) return true;
+  return moment.created_at > cursor.created_at || (moment.created_at === cursor.created_at && moment.id > cursor.id);
+}
+
+function parseMomentCursor(value: string | null): MomentCursor | null {
+  if (!value) return null;
+  const separator = value.lastIndexOf('\n');
+  if (separator < 1) return null;
+  const created_at = value.slice(0, separator);
+  const id = value.slice(separator + 1);
+  return created_at && id ? { created_at, id } : null;
+}
+
 export default function Home() {
   const [room, setRoom] = useState('');
   const [name, setName] = useState('');
@@ -87,14 +107,20 @@ export default function Home() {
   const [copied, setCopied] = useState(false);
   const [rankingField, setRankingField] = useState<RankingField>('global');
   const [moments, setMoments] = useState<Moment[]>([]);
+  const [incomingMoments, setIncomingMoments] = useState<Moment[]>([]);
+  const [incomingMomentIndex, setIncomingMomentIndex] = useState(0);
   const [photoPrompt, setPhotoPrompt] = useState<PhotoPrompt | null>(null);
   const [photoSeconds, setPhotoSeconds] = useState(0);
   const [uploadingMoment, setUploadingMoment] = useState(false);
   const [momentError, setMomentError] = useState('');
+  const [momentNotice, setMomentNotice] = useState('');
   const leavingRef = useRef(false);
   const peopleRef = useRef<Person[]>([]);
   const photoPromptRef = useRef<PhotoPrompt | null>(null);
+  const photoCaptureIntentRef = useRef<PhotoCaptureIntent | null>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
+  const incomingTouchStartXRef = useRef<number | null>(null);
+  const incomingMomentsRef = useRef<Moment[]>([]);
   const counterWriteQueuesRef = useRef(new Map<string, Promise<void>>());
   const pendingCounterWritesRef = useRef(new Map<string, number>());
   const counterWriteVersionsRef = useRef(new Map<string, number>());
@@ -107,6 +133,7 @@ export default function Home() {
   );
   const isOwner = !!roomInfo && roomInfo.owner_id === ownerId;
   const me = people.find(person => person.id === myId);
+  const modalOpen = !!photoPrompt || incomingMoments.length > 0;
 
   function setRoomPeople(nextPeople: Person[]) {
     peopleRef.current = nextPeople;
@@ -115,9 +142,11 @@ export default function Home() {
 
   function closePhotoPrompt() {
     photoPromptRef.current = null;
+    if (photoCaptureIntentRef.current?.kind === 'counter') photoCaptureIntentRef.current = null;
     setPhotoPrompt(null);
     setPhotoSeconds(0);
     setMomentError('');
+    setMomentNotice('');
   }
 
   function startPhotoPrompt(field: CounterField) {
@@ -126,6 +155,47 @@ export default function Home() {
     setPhotoPrompt(prompt);
     setPhotoSeconds(30);
     setMomentError('');
+    setMomentNotice('');
+  }
+
+  function dismissIncomingMoments() {
+    const newestPending = incomingMoments[0];
+    if (newestPending) {
+      try {
+        localStorage.setItem(
+          momentCursorKey(cleanRoom, myId),
+          `${newestPending.created_at}\n${newestPending.id}`,
+        );
+      } catch {
+        setError('No se pudo guardar el estado del álbum; algunas fotos podrían volver a aparecer.');
+      }
+    }
+    photoCaptureIntentRef.current = null;
+    incomingMomentsRef.current = [];
+    setIncomingMoments([]);
+    setIncomingMomentIndex(0);
+    setMomentError('');
+    setMomentNotice('');
+  }
+
+  function moveIncomingMoment(direction: number) {
+    setIncomingMomentIndex(index => Math.max(0, Math.min(incomingMoments.length - 1, index + direction)));
+  }
+
+  function requestCounterPhoto() {
+    const prompt = photoPromptRef.current;
+    if (!prompt || uploadingMoment) return;
+    photoCaptureIntentRef.current = { kind: 'counter', prompt };
+    photoInputRef.current?.click();
+  }
+
+  function requestReplyPhoto() {
+    const moment = incomingMoments[incomingMomentIndex];
+    if (!moment || uploadingMoment) return;
+    photoCaptureIntentRef.current = { kind: 'reply', moment };
+    setMomentError('');
+    setMomentNotice('');
+    photoInputRef.current?.click();
   }
 
   useEffect(() => {
@@ -207,11 +277,11 @@ export default function Home() {
   }, [photoPrompt, uploadingMoment]);
 
   useEffect(() => {
-    if (!photoPrompt) return;
+    if (!modalOpen) return;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => { document.body.style.overflow = previousOverflow; };
-  }, [photoPrompt]);
+  }, [modalOpen]);
 
   async function join() {
     if (!supabase) { setError('Faltan las variables de Supabase. Consulta el README.'); return; }
@@ -235,6 +305,9 @@ export default function Home() {
       setRoom(cleanRoom);
       setName(displayName);
       setMoments([]);
+      incomingMomentsRef.current = [];
+      setIncomingMoments([]);
+      setIncomingMomentIndex(0);
       setJoined(true);
     } catch (joinError) {
       setError(joinError instanceof Error ? joinError.message : 'No se pudo entrar en la sala.');
@@ -276,6 +349,9 @@ export default function Home() {
       setRoom(createdRoom.code);
       setMyId(data.id);
       setMoments([]);
+      incomingMomentsRef.current = [];
+      setIncomingMoments([]);
+      setIncomingMomentIndex(0);
       setJoined(true);
     } catch (createError) {
       setError(createError instanceof Error ? createError.message : 'No se pudo crear la sala.');
@@ -311,29 +387,55 @@ export default function Home() {
       if (myId && !leavingRef.current && !nextPeople.some(person => person.id === myId)) {
         localStorage.removeItem(sessionStorageKey);
         setJoined(false);
+        setMoments([]);
+        incomingMomentsRef.current = [];
+        setIncomingMoments([]);
+        closePhotoPrompt();
         setMyId('');
         setRoomInfo(null);
         setError('Te han quitado de la sala.');
       }
     };
-    const loadMoments = async () => {
+    const loadMoments = async (forEntry = false) => {
       const { data, error: momentsError } = await db.from('counter_moments')
         .select('*')
         .eq('room', cleanRoom)
-        .order('created_at', { ascending: false });
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false });
       if (momentsError) {
         if (active) setError('No se pudo cargar el álbum: ' + momentsError.message);
         return;
       }
-      if (active) setMoments(data || []);
+      if (!active) return;
+      const roomMoments = data || [];
+      setMoments(roomMoments);
+      if (forEntry) {
+        const cursor = parseMomentCursor(localStorage.getItem(momentCursorKey(cleanRoom, myId)));
+        const unseenMoments = roomMoments.filter(moment => moment.person_id !== myId && momentIsAfterCursor(moment, cursor));
+        incomingMomentsRef.current = unseenMoments;
+        setIncomingMoments(unseenMoments);
+        setIncomingMomentIndex(0);
+      }
     };
     void load();
-    void loadMoments();
+    void loadMoments(true);
     const channel = db.channel('room-' + cleanRoom)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'counter_people', filter: `room=eq.${cleanRoom}` }, load)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'counter_moments', filter: `room=eq.${cleanRoom}` }, loadMoments)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'counter_moments', filter: `room=eq.${cleanRoom}` }, () => loadMoments())
       .subscribe();
-    return () => { active = false; db.removeChannel(channel); };
+    const checkForIncomingMoments = () => {
+      if (
+        document.visibilityState === 'visible' &&
+        !photoPromptRef.current &&
+        incomingMomentsRef.current.length === 0
+      ) void loadMoments(true);
+    };
+    document.addEventListener('visibilitychange', checkForIncomingMoments);
+    return () => {
+      active = false;
+      document.removeEventListener('visibilitychange', checkForIncomingMoments);
+      db.removeChannel(channel);
+    };
   }, [joined, cleanRoom, myId]);
 
   async function change(field: CounterField, delta: number) {
@@ -393,9 +495,11 @@ export default function Home() {
     });
   }
 
-  async function saveMomentPhoto(file: File) {
-    const prompt = photoPromptRef.current;
-    if (!prompt || Date.now() >= prompt.expiresAt) {
+  async function saveMomentPhoto(file: File, intent: PhotoCaptureIntent) {
+    if (intent.kind === 'counter' && (
+      photoPromptRef.current?.expiresAt !== intent.prompt.expiresAt ||
+      Date.now() >= intent.prompt.expiresAt
+    )) {
       closePhotoPrompt();
       return;
     }
@@ -416,6 +520,7 @@ export default function Home() {
 
     setUploadingMoment(true);
     setMomentError('');
+    setMomentNotice('');
     const path = `${cleanRoom}/${myId}/${crypto.randomUUID()}.${extension}`;
     try {
       const { error: uploadError } = await db.storage.from(momentBucket).upload(path, file, {
@@ -429,7 +534,7 @@ export default function Home() {
         room: cleanRoom,
         person_id: myId,
         person_name: me?.name || name,
-        event_type: prompt.field,
+        event_type: intent.kind === 'counter' ? intent.prompt.field : intent.moment.event_type,
         image_path: path,
       }).select('*').single();
       if (insertError) {
@@ -438,7 +543,8 @@ export default function Home() {
         throw new Error('No se pudo guardar la foto en el álbum: ' + insertError.message);
       }
       setMoments(current => [data, ...current.filter(moment => moment.id !== data.id)]);
-      closePhotoPrompt();
+      if (intent.kind === 'counter') closePhotoPrompt();
+      else setMomentNotice('Tu foto se añadió al álbum de la sala.');
     } catch (uploadError) {
       setMomentError(uploadError instanceof Error ? uploadError.message : 'No se pudo subir la foto al álbum.');
     } finally {
@@ -460,6 +566,8 @@ export default function Home() {
         setJoined(false);
         setRoomPeople([]);
         setMoments([]);
+        incomingMomentsRef.current = [];
+        setIncomingMoments([]);
         setMyId('');
         setRoomInfo(null);
         closePhotoPrompt();
@@ -490,6 +598,8 @@ export default function Home() {
       setError('No se pudo copiar el código. Puedes seleccionarlo y copiarlo manualmente.');
     }
   }
+
+  const currentIncomingMoment = incomingMoments[incomingMomentIndex];
 
   return <main className="app-shell">
     <header className="topbar">
@@ -616,7 +726,9 @@ export default function Home() {
       onChange={event => {
         const file = event.currentTarget.files?.[0];
         event.currentTarget.value = '';
-        if (file) void saveMomentPhoto(file);
+        const intent = photoCaptureIntentRef.current;
+        photoCaptureIntentRef.current = null;
+        if (file && intent) void saveMomentPhoto(file, intent);
       }}
     />
 
@@ -634,10 +746,49 @@ export default function Home() {
           className="moment-camera-button"
           type="button"
           disabled={uploadingMoment}
-          onClick={() => photoInputRef.current?.click()}
+          onClick={requestCounterPhoto}
         >
           {uploadingMoment ? 'Guardando en el álbum…' : 'Sacar foto del momento'}
         </button>
+        {momentError && <p className="moment-error" role="alert">{momentError}</p>}
+      </section>
+    </div>}
+
+    {currentIncomingMoment && <div className="moment-overlay">
+      <section className="moment-dialog incoming-dialog" role="dialog" aria-modal="true" aria-labelledby="incoming-title">
+        <span className="moment-kicker">NUEVO RECUERDO DE LA SALA</span>
+        <h2 id="incoming-title">Un momento para recordar</h2>
+        <div
+          className="incoming-photo-frame"
+          onTouchStart={event => { incomingTouchStartXRef.current = event.changedTouches.item(0)?.clientX ?? null; }}
+          onTouchEnd={event => {
+            const startX = incomingTouchStartXRef.current;
+            const endX = event.changedTouches.item(0)?.clientX;
+            incomingTouchStartXRef.current = null;
+            if (startX === null || endX === undefined) return;
+            if (startX - endX > 45) moveIncomingMoment(1);
+            else if (endX - startX > 45) moveIncomingMoment(-1);
+          }}
+        >
+          <img
+            className="incoming-photo"
+            src={supabase?.storage.from(momentBucket).getPublicUrl(currentIncomingMoment.image_path).data.publicUrl ?? ''}
+            alt={`Foto de ${currentIncomingMoment.person_name}: ${momentEventLabel(currentIncomingMoment.event_type)}`}
+          />
+          {incomingMoments.length > 1 && <>
+            <button className="incoming-nav previous" type="button" aria-label="Foto anterior" disabled={incomingMomentIndex === 0} onClick={() => moveIncomingMoment(-1)}>‹</button>
+            <button className="incoming-nav next" type="button" aria-label="Foto siguiente" disabled={incomingMomentIndex === incomingMoments.length - 1} onClick={() => moveIncomingMoment(1)}>›</button>
+            <span className="incoming-position">{incomingMomentIndex + 1} / {incomingMoments.length}</span>
+          </>}
+        </div>
+        <p className="incoming-caption">{currentIncomingMoment.person_name} · {momentEventLabel(currentIncomingMoment.event_type)} · {formatMomentDate(currentIncomingMoment.created_at)}</p>
+        <button className="moment-camera-button" type="button" disabled={uploadingMoment} onClick={requestReplyPhoto}>
+          {uploadingMoment ? 'Guardando en el álbum…' : 'Sacar otra foto'}
+        </button>
+        <button className="moment-cancel-button" type="button" disabled={uploadingMoment} onClick={dismissIncomingMoments}>
+          Cancelar y entrar
+        </button>
+        {momentNotice && <p className="moment-notice" role="status">{momentNotice}</p>}
         {momentError && <p className="moment-error" role="alert">{momentError}</p>}
       </section>
     </div>}
