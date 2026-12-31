@@ -85,6 +85,10 @@ input:focus { border-color: #83a952; outline: none; box-shadow: 0 0 0 3px #b9e87
 .leaderboard { padding: 17px 15px; }
 .leaderboard-heading { margin-bottom: 13px; }
 .member-count { padding: 6px 8px; border-radius: 20px; background: #202a23; color: #aab6ac; font-size: 9px; font-weight: 600; }
+.ranking-label { margin: 0 0 6px; color: #8f9c92; font-size: 9px; letter-spacing: .6px; text-transform: uppercase; }
+.ranking-select { width: 100%; min-height: 45px; margin-bottom: 12px; padding: 0 36px 0 12px; appearance: none; border: 1px solid #304037; border-radius: 10px; background-color: #0e1511; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23b9e878' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.8' viewBox='0 0 24 24'%3E%3Cpath d='m7 10 5 5 5-5'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center; color: var(--ink); font-size: 16px; font-weight: 600; touch-action: manipulation; }
+.ranking-select:focus { border-color: #83a952; outline: none; box-shadow: 0 0 0 3px #b9e8781a; }
+.ranking-select option { background: #121a16; color: var(--ink); }
 .member-row { min-height: 63px; display: flex; align-items: center; gap: 8px; padding: 9px 2px; border-top: 1px solid #26332b; }
 .member-row.self { margin: 0 -6px; padding-right: 8px; padding-left: 8px; border-radius: 9px; background: #1c291e; }
 .rank { width: 17px; color: #94a197; font: 700 9px 'Manrope', sans-serif; }
@@ -99,10 +103,6 @@ input:focus { border-color: #83a952; outline: none; box-shadow: 0 0 0 3px #b9e87
 .kick { min-height: 34px; padding: 0 8px; border: 1px solid #65423b; border-radius: 7px; background: #271b18; color: #f0b5a8; font-size: 9px; font-weight: 700; }
 .kick:hover:not(:disabled) { background: #3a2420; }
 .empty { margin: 0; padding: 20px 0 5px; color: var(--muted); font-size: 11px; }
-.app-footer { display: flex; justify-content: space-between; padding: 25px 2px 22px; color: #89968c; font-size: 9px; }
-.app-footer { margin-top: auto; }
-.app-footer span:first-child { color: #b9e878; font-weight: 700; letter-spacing: 1.2px; }
-
 @media (min-width: 600px) {
   .app-shell { margin: 18px auto; min-height: calc(100dvh - 36px); border: 1px solid #202c24; border-radius: 24px; }
   .topbar { border-radius: 24px 24px 0 0; }

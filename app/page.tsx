@@ -14,6 +14,7 @@ const categories = [
   { field: 'c', label: 'Cervezas' },
   { field: 'd', label: 'Vinos' },
 ] as const;
+type RankingField = 'global' | (typeof categories)[number]['field'];
 const ownerStorageKey = 'contador-compartido-owner-id';
 const sessionStorageKey = 'contador-compartido-session';
 const roomCodeCharacters = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -44,6 +45,14 @@ function pointsFor(person: Person) {
   return (person.a ?? 0) * 5 + (person.b ?? 0) * 3 + (person.c ?? 0) + (person.d ?? 0) * 2 - (person.vomits ?? 0) * 10;
 }
 
+function rankingValue(person: Person, field: RankingField) {
+  return field === 'global' ? pointsFor(person) : person[field] ?? 0;
+}
+
+function isRankingField(value: string): value is RankingField {
+  return value === 'global' || categories.some(category => category.field === value);
+}
+
 export default function Home() {
   const [room, setRoom] = useState('');
   const [name, setName] = useState('');
@@ -57,6 +66,7 @@ export default function Home() {
   const [ownerId, setOwnerId] = useState('');
   const [roomInfo, setRoomInfo] = useState<Room | null>(null);
   const [copied, setCopied] = useState(false);
+  const [rankingField, setRankingField] = useState<RankingField>('global');
   const leavingRef = useRef(false);
   const peopleRef = useRef<Person[]>([]);
   const counterWriteQueuesRef = useRef(new Map<string, Promise<void>>());
@@ -64,7 +74,11 @@ export default function Home() {
   const counterWriteVersionsRef = useRef(new Map<string, number>());
   const ready = !!supabase;
   const cleanRoom = room.trim().toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 12);
-  const sorted = useMemo(() => [...people].sort((x, y) => pointsFor(y) - pointsFor(x)), [people]);
+  const globalRanking = useMemo(() => [...people].sort((x, y) => pointsFor(y) - pointsFor(x)), [people]);
+  const selectedRanking = useMemo(
+    () => [...people].sort((x, y) => rankingValue(y, rankingField) - rankingValue(x, rankingField)),
+    [people, rankingField],
+  );
   const isOwner = !!roomInfo && roomInfo.owner_id === ownerId;
   const me = people.find(person => person.id === myId);
 
@@ -397,22 +411,46 @@ export default function Home() {
       </section>
 
       <section className="dashboard-grid">
-        <section className="card leaderboard" id="grupo">
+        <section className="card leaderboard" id="top-3">
           <div className="section-heading leaderboard-heading">
-            <div><span className="eyebrow">LOS QUE MÁS SUMAN</span><h2>Top 4</h2></div>
+            <div><span className="eyebrow">LOS QUE MÁS SUMAN</span><h2>Top 3</h2></div>
             <span className="member-count">PUNTOS</span>
           </div>
-          {sorted.length === 0 ? <p className="empty">Todavía no hay participantes.</p> : <div className="member-list">{sorted.slice(0, 4).map((person, index) => <div className={'member-row ' + (person.id === myId ? 'self' : '')} key={person.id}>
+          {globalRanking.length === 0 ? <p className="empty">Todavía no hay participantes.</p> : <div className="member-list">{globalRanking.slice(0, 3).map((person, index) => <div className={'member-row ' + (person.id === myId ? 'self' : '')} key={person.id}>
             <span className={'rank ' + (index === 0 ? 'top-rank' : '')}>{String(index + 1).padStart(2, '0')}</span>
             <span className="member-avatar">{person.name.slice(0, 1).toUpperCase()}</span>
             <div className="member-info"><strong>{person.name}{person.id === myId ? ' (tú)' : ''}</strong><small>{person.a} cub. · {person.b} chup. · {person.c} cer. · {person.d ?? 0} vinos · {person.vomits ?? 0} vómitos</small></div>
             <strong className="member-total">{pointsFor(person)}<small>pts</small></strong>
+          </div>)}</div>}
+        </section>
+
+        <section className="card leaderboard" id="clasificacion">
+          <div className="section-heading leaderboard-heading">
+            <div><span className="eyebrow">TODOS LOS PARTICIPANTES</span><h2>Clasificación</h2></div>
+            <span className="member-count">{rankingField === 'global' ? 'PUNTOS' : 'UNIDADES'}</span>
+          </div>
+          <label className="ranking-label" htmlFor="ranking-select">Ordenar por</label>
+          <select
+            className="ranking-select"
+            id="ranking-select"
+            value={rankingField}
+            onChange={event => {
+              if (isRankingField(event.target.value)) setRankingField(event.target.value);
+            }}
+          >
+            <option value="global">Global (puntos)</option>
+            {categories.map(category => <option key={category.field} value={category.field}>{category.label} (unidades)</option>)}
+          </select>
+          {selectedRanking.length === 0 ? <p className="empty">Todavía no hay participantes.</p> : <div className="member-list">{selectedRanking.map((person, index) => <div className={'member-row ' + (person.id === myId ? 'self' : '')} key={person.id}>
+            <span className={'rank ' + (index === 0 ? 'top-rank' : '')}>{String(index + 1).padStart(2, '0')}</span>
+            <span className="member-avatar">{person.name.slice(0, 1).toUpperCase()}</span>
+            <div className="member-info"><strong>{person.name}{person.id === myId ? ' (tú)' : ''}</strong><small>{person.a} cub. · {person.b} chup. · {person.c} cer. · {person.d ?? 0} vinos · {person.vomits ?? 0} vómitos</small></div>
+            <strong className="member-total">{rankingValue(person, rankingField)}<small>{rankingField === 'global' ? 'pts' : 'uds.'}</small></strong>
             {isOwner && person.id !== myId && <button className="kick" disabled={busyPersonId === person.id} onClick={() => kick(person)}>{busyPersonId === person.id ? 'Quitando…' : 'Expulsar'}</button>}
           </div>)}</div>}
         </section>
       </section>
     </>}
 
-    {!joined && <footer className="app-footer"><span>EL CONTADOR DEL LAB</span><span>El plan se cuenta aquí.</span></footer>}
   </main>;
 }
